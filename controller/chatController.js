@@ -37,8 +37,6 @@ const { getIO, onlineUsers } = require("../socket/socket");
 //   }
 // };
 
-
-
 // exports.SendMessages = async (req, res) => {
 //   try {
 //     // const { conversation_id, message } = req.body;
@@ -135,179 +133,140 @@ const { getIO, onlineUsers } = require("../socket/socket");
 // };
 
 exports.SendMessages = async (req, res) => {
-    try {
+  try {
+    const { type, conversation_id, receiver_id, message } = req.body;
 
-        const {
-            type,
-            conversation_id,
-            receiver_id,
-            message
-        } = req.body;
+    const login_user_id = req.user.id;
 
-        const login_user_id = req.user.id;
-
-        const result = await chatService.SendMessages({
-            type,
-            conversation_id,
-            receiver_id,
-            message,
-            login_user_id
-        });
-
+    const result = await chatService.SendMessages({
+      type,
+      conversation_id,
+      receiver_id,
+      message,
+      login_user_id,
+    });
 
     // WEBSOCKET
- 
 
     const io = getIO();
 
-    // Get all members of this conversation
-    const conversationMembers =
-      await ConversationMember.find({
-        conversation_id: result.conversation_id
-      });
-
+    // Get all members(group members) of this conversation or private members(2 members)
+    const conversationMembers = await ConversationMember.find({
+      conversation_id: result.conversation_id,
+    });
 
     // Send message to every member
     conversationMembers.forEach((member) => {
-
       const userId = member.user_id.toString();
+      // result
+      //       [
+      //   { user_id: "userA" },
+      //   { user_id: "userB" }
+      // ]
 
-      // Don't send again to sender
+      // Don't send again to sender (You skip User A because User A is the sender.)
       if (userId === login_user_id.toString()) {
         return;
       }
 
-      const socketId = onlineUsers.get(userId);
+      const socketId = onlineUsers.get(userId); //search for User B's socket ID.
 
       console.log("User ID:", userId);
       console.log("Socket ID:", socketId);
 
+      // emit the event only to User B.
+
       if (socketId) {
-
         io.to(socketId).emit("new_message", {
+          conversation_id: result.conversation_id,
 
-          conversation_id:
-            result.conversation_id,
+          sender_id: login_user_id,
 
-          sender_id:
-            login_user_id,
+          message: result.new_message.message,
 
-          message:
-            result.new_message.message,
-
-          created_at:
-            result.new_message.created_at
+          created_at: result.new_message.created_at,
         });
       }
     });
 
-
-        return res.status(201).json({
-            status: "success",
-            message: "Message sent successfully",
-            data: result
-        });
-
-    } catch (error) {
-
-        return res.status(500).json({
-            status: "error",
-            message: error.message
-        });
-    }
+    return res.status(201).json({
+      status: "success",
+      message: "Message sent successfully",
+      data: result,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      status: "error",
+      message: error.message,
+    });
+  }
 };
 exports.GetMessageHistory = async (req, res) => {
-    try {
+  try {
+    const conversation_id = req.params.conversation_id;
 
-        const conversation_id =
-            req.params.conversation_id;
+    const login_user_id = req.user.id;
 
-        const login_user_id = req.user.id;
+    const result = await chatService.GetMessageHistory(
+      login_user_id,
+      conversation_id,
+    );
 
-        const result =
-            await chatService.GetMessageHistory(
-                login_user_id,
-                conversation_id
-            );
+    // WEBSOCKET - MESSAGES READ
 
+    const io = getIO();
 
+    // Notify other members that messages
+    // have been read
+    result.member_ids.forEach((user_id) => {
+      // Don't notify yourself
+      if (user_id.toString() === login_user_id.toString()) {
+        return;
+      }
 
-        // WEBSOCKET - MESSAGES READ
-  
+      const socketId = onlineUsers.get(user_id.toString());
 
-        const io = getIO();
+      if (socketId) {
+        io.to(socketId).emit("messages_read", {
+          conversation_id: result.conversation_id,
 
-        // Notify other members that messages
-        // have been read
-        result.member_ids.forEach((user_id) => {
-
-            // Don't notify yourself
-            if (
-                user_id.toString() ===
-                login_user_id.toString()
-            ) {
-                return;
-            }
-
-            const socketId =
-                onlineUsers.get(user_id.toString());
-
-            if (socketId) {
-
-                io.to(socketId).emit(
-                    "messages_read",
-                    {
-                        conversation_id:
-                            result.conversation_id,
-
-                        read_by:
-                            login_user_id
-                    }
-                );
-            }
+          read_by: login_user_id,
         });
+      }
+    });
 
+    return res.status(200).json({
+      status: "success",
+      message: "Messages history fetched successfully",
 
-        return res.status(200).json({
-            status: "success",
-            message:
-                "Messages history fetched successfully",
-
-            data: result.messages
-        });
-
-    } catch (error) {
-
-        return res.status(500).json({
-            status: "error",
-            message: error.message
-        });
-    }
+      data: result.messages,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      status: "error",
+      message: error.message,
+    });
+  }
 };
 
 exports.ExistingUsersList = async (req, res) => {
-    try {
+  try {
+    const login_user_id = req.user.id;
+    const { type } = req.query;
 
-        const login_user_id = req.user.id;
-        const { type } = req.query;
+    const result = await chatService.ExistingUsersList(login_user_id, type);
 
-        const result = await chatService.ExistingUsersList(
-            login_user_id,
-            type
-        );
-
-        return res.status(200).json({
-            status: "success",
-            message: "Conversation list fetched successfully",
-            data: result
-        });
-
-    } catch (error) {
-        return res.status(500).json({
-            status: "error",
-            message: error.message
-        });
-    }
+    return res.status(200).json({
+      status: "success",
+      message: "Conversation list fetched successfully",
+      data: result,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      status: "error",
+      message: error.message,
+    });
+  }
 };
 
 // create group
@@ -379,7 +338,6 @@ exports.AddGroupMembers = async (req, res) => {
       message: "Members added successfully",
       data: result,
     });
-
   } catch (error) {
     return res.status(500).json({
       status: "error",
@@ -410,7 +368,6 @@ exports.LeaveGroup = async (req, res) => {
       message: "You left the group successfully",
       data: result,
     });
-
   } catch (error) {
     return res.status(500).json({
       status: "error",
@@ -419,29 +376,25 @@ exports.LeaveGroup = async (req, res) => {
   }
 };
 
-
 exports.GetGroupInfo = async (req, res) => {
-    try {
+  try {
+    const conversation_id = req.params.conversation_id;
+    const login_user_id = req.user.id;
 
-        const conversation_id = req.params.conversation_id;
-        const login_user_id = req.user.id;
+    const result = await chatService.GetGroupInfo(
+      conversation_id,
+      login_user_id,
+    );
 
-        const result = await chatService.GetGroupInfo(
-            conversation_id,
-            login_user_id
-        );
-
-        return res.status(200).json({
-            status: "success",
-            message: "Group information fetched successfully",
-            data: result
-        });
-
-    } catch (error) {
-
-        return res.status(500).json({
-            status: "error",
-            message: error.message
-        });
-    }
+    return res.status(200).json({
+      status: "success",
+      message: "Group information fetched successfully",
+      data: result,
+    });
+  } catch (error) {
+    return res.status(500).json({
+      status: "error",
+      message: error.message,
+    });
+  }
 };

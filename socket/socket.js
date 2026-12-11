@@ -19,9 +19,9 @@ function initializeSocket(io) {
 
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-      socket.user = decoded;
+      socket.user = decoded;  //the decoded user information is attached to socket.user.
 
-      next();
+      next(); //allows the socket connection to continue.
     } catch (err) {
       next(new Error("Invalid Token"));
     }
@@ -30,7 +30,7 @@ function initializeSocket(io) {
   io.on("connection", (socket) => {
     console.log("Connected:", socket.user);
 
-    onlineUsers.set(socket.user.id, socket.id);
+    onlineUsers.set(socket.user.id, socket.id); //onlineUsers.set("userB", "socket202");
 
     console.log(onlineUsers);
 
